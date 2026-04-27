@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - 水果品质识别系统</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: url('./background.jpg') center center / cover no-repeat;
+            font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+        }
+        .auth-card {
+            width: 280px;
+            max-width: calc(100vw - 32px);
+            background: rgba(255, 255, 255, 0.92);
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+            padding: 24px;
+        }
+        .auth-title {
+            margin: 0 0 16px;
+            text-align: center;
+            color: #303133;
+        }
+        .auth-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="auth-card">
+        <h2 class="auth-title">水果品质识别系统登录</h2>
+        <el-form :model="form" label-width="80px">
+            <el-form-item label="用户名">
+                <el-input v-model="form.username" placeholder="请输入用户名"></el-input>
+            </el-form-item>
+            <el-form-item label="密码">
+                <el-input type="password" show-password v-model="form.password" placeholder="请输入密码"></el-input>
+            </el-form-item>
+            <div class="auth-actions">
+                <el-link type="primary" href="./register.html">没有账号？去注册</el-link>
+                <el-button type="primary" @click="handleLogin">登录</el-button>
+            </div>
+        </el-form>
+    </div>
+
+    <script>
+        const { createApp, reactive } = Vue
+        createApp({
+            setup() {
+                const form = reactive({ username: '', password: '' })
+                const handleLogin = async () => {
+                    if (!form.username || !form.password) {
+                        ElementPlus.ElMessage.error('请填写完整登录信息')
+                        return
+                    }
+                    try {
+                        const res = await axios.post('http://localhost:5000/api/login', form)
+                        if (res.data.success) {
+                            localStorage.setItem('fruit_user', JSON.stringify(res.data.user))
+                            ElementPlus.ElMessage.success('登录成功')
+                            window.location.href = './dashboard.html'
+                        } else {
+                            ElementPlus.ElMessage.error(res.data.message || '登录失败')
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('网络错误')
+                    }
+                }
+                return { form, handleLogin }
+            }
+        }).use(ElementPlus).mount('#app')
+    </script>
+</body>
+</html>

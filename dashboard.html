@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>水果品质识别系统</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://unpkg.com/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <style>
+        body { margin: 0; font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Microsoft YaHei", Arial, sans-serif; }
+        .el-header { background-color: #409EFF; color: #ffffff; line-height: 60px; font-size: 20px; font-weight: bold; display: flex; justify-content: space-between; padding: 0 16px; }
+        .main-container { padding: 20px; }
+        .upload-demo { text-align: center; margin-bottom: 20px; }
+        .result-box { margin-top: 20px; padding: 20px; border: 1px solid #EBEEF5; border-radius: 4px; }
+        .chart-container { width: 100%; height: 400px; margin-top: 20px; }
+        .compare-img { width: 100%; border: 1px solid #EBEEF5; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <el-container>
+            <el-header>
+                <span>基于YOLO与深度学习的水果品质识别系统</span>
+                <span>
+                    <span style="margin-right: 12px;">{{ currentUser.username || '未登录' }}</span>
+                    <el-button size="small" @click="logout">退出登录</el-button>
+                </span>
+            </el-header>
+            <el-container>
+                <el-aside width="200px" style="background-color: #409EFF; min-height: calc(100vh - 60px);">
+                    <el-menu default-active="1" @select="handleMenuSelect" background-color="#409EFF" text-color="#ffffff" active-text-color="#ffffff">
+                        <el-menu-item index="1">品质识别</el-menu-item>
+                        <el-menu-item index="2">识别记录</el-menu-item>
+                        <el-menu-item index="3">数据统计</el-menu-item>
+                    </el-menu>
+                </el-aside>
+                <el-main class="main-container">
+                    <div v-show="activeMenu === '1'">
+                        <el-card>
+                            <template #header>
+                                <span>上传水果图片进行检测</span>
+                            </template>
+                            <el-upload
+                                class="upload-demo"
+                                drag
+                                multiple
+                                :auto-upload="false"
+                                :on-change="handleFileChange"
+                                :on-success="handleUploadSuccess"
+                                :before-upload="beforeUpload"
+                                :file-list="fileList"
+                                name="image">
+                                <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+                                <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em>（支持多选）</div>
+                            </el-upload>
+                            <div style="margin-top: 12px; text-align: center;">
+                                <el-button type="primary" @click="handleBatchUpload" :disabled="fileList.length === 0 || uploading">批量上传检测</el-button>
+                                <el-button @click="handleClearFiles" :disabled="fileList.length === 0 || uploading">清空文件</el-button>
+                                <div v-if="uploading" style="margin-top: 8px;">
+                                    <el-progress :percentage="fileList.length > 0 ? Math.round((batchResults.length / fileList.length) * 100) : 0" :stroke-width="4" :show-text="false"></el-progress>
+                                    <span style="font-size: 12px; color: #909399;">上传中... {{ batchResults.length }}/{{ fileList.length }}</span>
+                                </div>
+                            </div>
+                            <div v-if="detectResult" class="result-box">
+                                <h3>检测结果</h3>
+                                <el-descriptions :column="2" border>
+                                    <el-descriptions-item label="水果类别">{{ detectResult.fruit_type }}</el-descriptions-item>
+                                    <el-descriptions-item label="缺陷类型">{{ detectResult.defect_type }}</el-descriptions-item>
+                                    <el-descriptions-item label="品质等级">
+                                        <el-tag :type="detectResult.quality_level === '优质' ? 'success' : (detectResult.quality_level === '合格' ? 'warning' : 'danger')">
+                                            {{ detectResult.quality_level }}
+                                        </el-tag>
+                                    </el-descriptions-item>
+                                    <el-descriptions-item label="置信度">{{ (detectResult.confidence * 100).toFixed(2) }}%</el-descriptions-item>
+                                </el-descriptions>
+                                <el-row :gutter="20" style="margin-top: 16px;">
+                                    <el-col :span="12">
+                                        <div style="margin-bottom: 8px;">原图</div>
+                                        <img class="compare-img" :src="'http://localhost:5000' + detectResult.original_image_url" alt="原图">
+                                    </el-col>
+                                    <el-col :span="12">
+                                        <div style="margin-bottom: 8px;">标注图</div>
+                                        <img class="compare-img" :src="'http://localhost:5000' + detectResult.annotated_image_url" alt="标注图">
+                                    </el-col>
+                                </el-row>
+                            </div>
+                            
+                            <div v-if="batchResults.length > 0" class="result-box">
+                                <h3>批量检测结果（共 {{ batchResults.length }} 个文件）</h3>
+                                <el-table :data="batchResults" style="width: 100%" border>
+                                    <el-table-column prop="filename" label="文件名" width="180"></el-table-column>
+                                    <el-table-column prop="status" label="状态" width="80">
+                                        <template #default="scope">
+                                            <el-tag :type="scope.row.status === 'success' ? 'success' : 'danger'" size="small">
+                                                {{ scope.row.status === 'success' ? '成功' : '失败' }}
+                                            </el-tag>
+                                        </template>
+                                    </el-table-column>
+                                    <el-table-column prop="result.fruit_type" label="水果类别"></el-table-column>
+                                    <el-table-column prop="result.defect_type" label="缺陷类型"></el-table-column>
+                                    <el-table-column prop="result.quality_level" label="品质等级">
+                                        <template #default="scope">
+                                            <el-tag v-if="scope.row.status === 'success'" :type="scope.row.result.quality_level === '优质' ? 'success' : (scope.row.result.quality_level === '合格' ? 'warning' : 'danger')" size="small">
+                                                {{ scope.row.result.quality_level }}
+                                            </el-tag>
+                                            <span v-else style="color: #F56C6C;">{{ scope.row.error }}</span>
+                                        </template>
+                                    </el-table-column>
+                                    <el-table-column prop="result.confidence" label="置信度">
+                                        <template #default="scope">
+                                            <span v-if="scope.row.status === 'success'">{{ (scope.row.result.confidence * 100).toFixed(2) }}%</span>
+                                        </template>
+                                    </el-table-column>
+                                    <el-table-column label="操作" width="120">
+                                        <template #default="scope">
+                                            <el-button v-if="scope.row.status === 'success'" type="primary" size="small" @click="viewImageDetail(scope.row)">查看详情</el-button>
+                                        </template>
+                                    </el-table-column>
+                                </el-table>
+                            </div>
+                        </el-card>
+                    </div>
+                    <div v-show="activeMenu === '2'">
+                        <el-card>
+                            <div style="margin-bottom: 12px; text-align: right;">
+                                <el-button type="primary" @click="handleExportRecords">导出Excel</el-button>
+                            </div>
+                            <el-table :data="records" style="width: 100%" border>
+                                <el-table-column prop="id" label="ID" width="80"></el-table-column>
+                                <el-table-column prop="username" label="用户"></el-table-column>
+                                <el-table-column prop="fruit_type" label="水果类别"></el-table-column>
+                                <el-table-column prop="defect_type" label="缺陷类型"></el-table-column>
+                                <el-table-column prop="quality_level" label="品质等级">
+                                    <template #default="scope">
+                                        <el-tag :type="scope.row.quality_level === '优质' ? 'success' : (scope.row.quality_level === '合格' ? 'warning' : 'danger')">
+                                            {{ scope.row.quality_level }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column prop="created_at" label="检测时间"></el-table-column>
+                            </el-table>
+                        </el-card>
+                    </div>
+                    <div v-show="activeMenu === '3'">
+                        <el-row :gutter="20">
+                            <el-col :span="12">
+                                <el-card><div id="qualityChart" class="chart-container"></div></el-card>
+                            </el-col>
+                            <el-col :span="12">
+                                <el-card><div id="fruitChart" class="chart-container"></div></el-card>
+                            </el-col>
+                        </el-row>
+                    </div>
+                </el-main>
+            </el-container>
+        </el-container>
+    </div>
+    <script>
+        const { createApp, ref, nextTick } = Vue
+        createApp({
+            setup() {
+                const currentUser = ref({})
+                const activeMenu = ref('1')
+                const detectResult = ref(null)
+                const batchResults = ref([])
+                const fileList = ref([])
+                const records = ref([])
+                const uploading = ref(false)
+
+                const userText = localStorage.getItem('fruit_user')
+                if (!userText) {
+                    window.location.href = './login.html'
+                } else {
+                    currentUser.value = JSON.parse(userText)
+                }
+
+                const logout = () => {
+                    localStorage.removeItem('fruit_user')
+                    window.location.href = './login.html'
+                }
+
+                const handleMenuSelect = (index) => {
+                    activeMenu.value = index
+                    if (index === '2') fetchRecords()
+                    if (index === '3') fetchStats()
+                }
+
+                const beforeUpload = (file) => {
+                    const isImage = file.type.startsWith('image/')
+                    if (!isImage) ElementPlus.ElMessage.error('只能上传图片文件')
+                    return isImage
+                }
+
+                const handleFileChange = (file, files) => {
+                    fileList.value = files
+                }
+
+                const handleBatchUpload = async () => {
+                    if (fileList.value.length === 0) {
+                        ElementPlus.ElMessage.warning('请先选择文件')
+                        return
+                    }
+                    
+                    uploading.value = true
+                    batchResults.value = []
+                    
+                    for (const file of fileList.value) {
+                        try {
+                            const formData = new FormData()
+                            formData.append('image', file.raw)
+                            formData.append('user_id', currentUser.value.id)
+                            
+                            const response = await axios.post('http://localhost:5000/api/upload', formData, {
+                                headers: { 'Content-Type': 'multipart/form-data' }
+                            })
+                            
+                            if (response.data.success) {
+                                batchResults.value.push({
+                                    filename: file.name,
+                                    result: response.data.result,
+                                    status: 'success'
+                                })
+                            } else {
+                                batchResults.value.push({
+                                    filename: file.name,
+                                    error: response.data.message || '检测失败',
+                                    status: 'error'
+                                })
+                            }
+                        } catch (error) {
+                            batchResults.value.push({
+                                filename: file.name,
+                                error: '上传失败',
+                                status: 'error'
+                            })
+                        }
+                    }
+                    
+                    uploading.value = false
+                    ElementPlus.ElMessage.success(`批量检测完成，成功 ${batchResults.value.filter(r => r.status === 'success').length} 个，失败 ${batchResults.value.filter(r => r.status === 'error').length} 个`)
+                }
+
+                const handleClearFiles = () => {
+                    fileList.value = []
+                    batchResults.value = []
+                }
+
+                const viewImageDetail = (row) => {
+                    if (row.status === 'success' && row.result) {
+                        // 清空批量结果和文件列表，显示单个结果
+                        batchResults.value = []
+                        fileList.value = []
+                        uploading.value = false
+                        detectResult.value = row.result
+                        ElementPlus.ElMessage.success('已切换到单个结果查看')
+                        // 滚动到结果区域
+                        setTimeout(() => {
+                            document.querySelector('.result-box')?.scrollIntoView({ behavior: 'smooth' })
+                        }, 100)
+                    }
+                }
+
+                const handleUploadSuccess = (response) => {
+                    if (response.success) {
+                        detectResult.value = response.result
+                        ElementPlus.ElMessage.success('检测完成')
+                    } else {
+                        ElementPlus.ElMessage.error('检测失败')
+                    }
+                }
+
+                const fetchRecords = async () => {
+                    try {
+                        const res = await axios.get('http://localhost:5000/api/records')
+                        if (res.data.success) records.value = res.data.records
+                    } catch (e) {}
+                }
+
+                const fetchStats = async () => {
+                    try {
+                        const res = await axios.get('http://localhost:5000/api/stats')
+                        if (res.data.success) renderCharts(res.data.quality_dist, res.data.fruit_dist)
+                    } catch (e) {}
+                }
+
+                const handleExportRecords = async () => {
+                    try {
+                        const res = await axios.get('http://localhost:5000/api/records/export', { responseType: 'blob' })
+                        const url = window.URL.createObjectURL(new Blob([res.data]))
+                        const link = document.createElement('a')
+                        const disposition = res.headers['content-disposition'] || ''
+                        const match = disposition.match(/filename="?([^"]+)"?/)
+                        link.href = url
+                        link.setAttribute('download', match ? decodeURIComponent(match[1]) : '识别记录.xlsx')
+                        document.body.appendChild(link)
+                        link.click()
+                        link.remove()
+                        window.URL.revokeObjectURL(url)
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('导出失败')
+                    }
+                }
+
+                const renderCharts = (qualityData, fruitData) => {
+                    nextTick(() => {
+                        const qualityChart = echarts.init(document.getElementById('qualityChart'))
+                        qualityChart.setOption({
+                            title: { text: '品质分布', left: 'center' },
+                            tooltip: { trigger: 'item' },
+                            series: [{ type: 'pie', radius: '50%', data: qualityData.map(item => ({ value: item.count, name: item.quality_level })) }]
+                        })
+                        const fruitChart = echarts.init(document.getElementById('fruitChart'))
+                        fruitChart.setOption({
+                            title: { text: '水果种类识别频次', left: 'center' },
+                            tooltip: { trigger: 'axis' },
+                            xAxis: { type: 'category', data: fruitData.map(item => item.fruit_type) },
+                            yAxis: { type: 'value' },
+                            series: [{ data: fruitData.map(item => item.count), type: 'bar' }]
+                        })
+                    })
+                }
+
+                return {
+                    currentUser,
+                    activeMenu,
+                    detectResult,
+                    batchResults,
+                    fileList,
+                    uploading,
+                    records,
+                    logout,
+                    handleMenuSelect,
+                    beforeUpload,
+                    handleFileChange,
+                    handleBatchUpload,
+                    handleClearFiles,
+                    viewImageDetail,
+                    handleUploadSuccess,
+                    handleExportRecords
+                }
+            }
+        }).use(ElementPlus).mount('#app')
+    </script>
+</body>
+</html>
